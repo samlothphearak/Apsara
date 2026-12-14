@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/supabase/client";
+import { FeedLoadingSkeleton } from "@/components/social/feed-loading-skeleton";
 import PostFeed from "@/components/social/post-feed";
 
 type FeedAuthor = {
@@ -86,12 +87,14 @@ export default function FeedPage() {
         <PostFeed viewerId={viewerId} canPost author={author} />
       ) : (
         !errorMessage && (
-          <p
+          <div
             role="status"
-            className="rounded-xl bg-white/[0.03] p-5 text-sm text-neutral-400"
+            aria-label="Loading your feed"
+            aria-busy="true"
           >
-            Loading your feed...
-          </p>
+            <span className="sr-only">Loading your feed...</span>
+            <FeedLoadingSkeleton />
+          </div>
         )
       )}
     </div>

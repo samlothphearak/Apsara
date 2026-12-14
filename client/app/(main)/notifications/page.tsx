@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Bell, Check, Heart, MessageCircle, UserPlus } from "lucide-react";
 import { createClient } from "@/supabase/client";
 
@@ -21,6 +22,7 @@ type NotificationRow = {
   read_at: string | null;
   created_at: string;
   actor: ActorProfile | null;
+  friendRequestStatus: string | null;
 };
 
 function notificationMessage(type: string, name: string) {
@@ -37,6 +39,8 @@ function notificationMessage(type: string, name: string) {
       return `${name} commented on your post.`;
     case "message":
       return `${name} sent you a message.`;
+    case "support_reply":
+      return "Apsara Support replied to your ticket.";
     default:
       return `${name} interacted with you.`;
   }
@@ -46,7 +50,7 @@ function NotificationIcon({ type }: { type: string }) {
   const Icon =
     type === "friend_request" || type === "friend_accepted" || type === "follow"
       ? UserPlus
-      : type === "post_comment" || type === "message"
+      : type === "post_comment" || type === "message" || type === "support_reply"
         ? MessageCircle
         : Heart;
   return <Icon size={17} />;
@@ -54,63 +58,106 @@ function NotificationIcon({ type }: { type: string }) {
 
 export default function NotificationsPage() {
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+  const [userId, setUserId] = useState("");
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage("");
-    try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!user) throw new Error("Please sign in again to view notifications.");
+  const reload = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) setLoading(true);
+      setErrorMessage("");
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+        if (authError) throw authError;
+        if (!user)
+          throw new Error("Please sign in again to view notifications.");
 
-      const { data: rows, error } = await supabase
-        .from("notifications")
-        .select("id, actor_id, type, entity_id, read_at, created_at")
-        .eq("recipient_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(50);
-      if (error) throw error;
+        setUserId(user.id);
+        const [rowsResult, unreadResult] = await Promise.all([
+          supabase
+            .from("notifications")
+            .select("id, actor_id, type, entity_id, read_at, created_at")
+            .eq("recipient_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(50),
+          supabase
+            .from("notifications")
+            .select("id", { count: "exact", head: true })
+            .eq("recipient_id", user.id)
+            .is("read_at", null),
+        ]);
+        if (rowsResult.error) throw rowsResult.error;
+        if (unreadResult.error) throw unreadResult.error;
+        const rows = rowsResult.data;
 
-      const actorIds = Array.from(
-        new Set((rows ?? []).flatMap((row) => row.actor_id ?? [])),
-      );
-      const { data: profiles, error: profilesError } =
-        actorIds.length > 0
-          ? await supabase
-              .from("profiles")
-              .select("id, username, full_name, avatar_url")
-              .in("id", actorIds)
-          : { data: [], error: null };
-      if (profilesError) throw profilesError;
-      const actors = new Map(
-        (profiles ?? []).map((profile) => [
-          profile.id,
-          profile as ActorProfile,
-        ]),
-      );
-      setNotifications(
-        (rows ?? []).map((row) => ({
-          ...row,
-          actor: row.actor_id ? (actors.get(row.actor_id) ?? null) : null,
-        })),
-      );
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Unable to load notifications.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [supabase]);
+        const actorIds = Array.from(
+          new Set((rows ?? []).flatMap((row) => row.actor_id ?? [])),
+        );
+        const friendRequestIds = Array.from(
+          new Set(
+            (rows ?? [])
+              .filter(
+                (row): row is typeof row & { entity_id: string } =>
+                  row.type === "friend_request" &&
+                  typeof row.entity_id === "string",
+              )
+              .map((row) => row.entity_id),
+          ),
+        );
+        const { data: profiles, error: profilesError } =
+          actorIds.length > 0
+            ? await supabase
+                .from("profiles")
+                .select("id, username, full_name, avatar_url")
+                .in("id", actorIds)
+            : { data: [], error: null };
+        if (profilesError) throw profilesError;
+        const { data: friendRequests, error: friendRequestsError } =
+          friendRequestIds.length > 0
+            ? await supabase
+                .from("friendships")
+                .select("id, status")
+                .in("id", friendRequestIds)
+            : { data: [], error: null };
+        if (friendRequestsError) throw friendRequestsError;
+        const actors = new Map(
+          (profiles ?? []).map((profile) => [
+            profile.id,
+            profile as ActorProfile,
+          ]),
+        );
+        const friendRequestStatuses = new Map(
+          (friendRequests ?? []).map((request) => [request.id, request.status]),
+        );
+        setNotifications(
+          (rows ?? []).map((row) => ({
+            ...row,
+            actor: row.actor_id ? (actors.get(row.actor_id) ?? null) : null,
+            friendRequestStatus: row.entity_id
+              ? (friendRequestStatuses.get(row.entity_id) ?? null)
+              : null,
+          })),
+        );
+        setUnreadCount(unreadResult.count ?? 0);
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : "Unable to load notifications.",
+        );
+      } finally {
+        if (showLoading) setLoading(false);
+      }
+    },
+    [supabase],
+  );
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -118,6 +165,36 @@ export default function NotificationsPage() {
     }, 0);
     return () => window.clearTimeout(timeoutId);
   }, [reload]);
+
+  useEffect(() => {
+    if (!userId) return;
+
+    let refreshTimeout: number | undefined;
+    const channel = supabase
+      .channel(`notifications-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `recipient_id=eq.${userId}`,
+        },
+        () => {
+          window.clearTimeout(refreshTimeout);
+          refreshTimeout = window.setTimeout(() => {
+            void reload(false);
+            router.refresh();
+          }, 150);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      window.clearTimeout(refreshTimeout);
+      void supabase.removeChannel(channel);
+    };
+  }, [router, reload, supabase, userId]);
 
   async function markAllRead() {
     setBusyId("all");
@@ -130,13 +207,22 @@ export default function NotificationsPage() {
       if (authError) throw authError;
       if (!user) throw new Error("Please sign in again.");
 
+      const readAt = new Date().toISOString();
       const { error } = await supabase
         .from("notifications")
-        .update({ read_at: new Date().toISOString() })
+        .update({ read_at: readAt })
         .eq("recipient_id", user.id)
         .is("read_at", null);
       if (error) throw error;
-      await reload();
+      setNotifications((current) =>
+        current.map((item) => ({
+          ...item,
+          read_at: item.read_at ?? readAt,
+        })),
+      );
+      setUnreadCount(0);
+      await reload(false);
+      router.refresh();
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -149,21 +235,32 @@ export default function NotificationsPage() {
   }
 
   async function markNotificationRead(notification: NotificationRow) {
-    if (notification.read_at) return;
+    if (notification.read_at || !userId) return;
     const readAt = new Date().toISOString();
-    const { error } = await supabase
-      .from("notifications")
-      .update({ read_at: readAt })
-      .eq("id", notification.id);
-    if (error) {
-      setErrorMessage(error.message);
+    try {
+      const { data, error } = await supabase
+        .from("notifications")
+        .update({ read_at: readAt })
+        .eq("id", notification.id)
+        .eq("recipient_id", userId)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("This notification is no longer available.");
+
+      setNotifications((current) =>
+        current.map((item) =>
+          item.id === notification.id ? { ...item, read_at: readAt } : item,
+        ),
+      );
+      setUnreadCount((current) => Math.max(0, current - 1));
+      router.refresh();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Unable to mark as read.",
+      );
       return;
     }
-    setNotifications((current) =>
-      current.map((item) =>
-        item.id === notification.id ? { ...item, read_at: readAt } : item,
-      ),
-    );
   }
 
   async function answerRequest(notification: NotificationRow, accept: boolean) {
@@ -187,8 +284,6 @@ export default function NotificationsPage() {
       setBusyId("");
     }
   }
-
-  const unreadCount = notifications.filter((item) => !item.read_at).length;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -248,9 +343,13 @@ export default function NotificationsPage() {
                 ? "/friends"
                 : notification.type === "post_like" ||
                     notification.type === "post_comment"
-                  ? "/feed"
+                  ? notification.entity_id
+                    ? `/feed#post-${notification.entity_id}`
+                    : "/feed"
                   : notification.type === "message" && notification.entity_id
                     ? `/messages/${notification.entity_id}`
+                    : notification.type === "support_reply"
+                      ? "/support"
                     : actor
                       ? `/profile/${encodeURIComponent(actor.username)}`
                       : "/notifications";
@@ -297,13 +396,11 @@ export default function NotificationsPage() {
                       {notificationMessage(notification.type, actorName)}
                     </Link>
                     <p className="mt-1 text-xs text-neutral-500">
-                      {new Date(notification.created_at)
-                        .toISOString()
-                        .slice(0, 10)}
+                      {new Date(notification.created_at).toLocaleString()}
                     </p>
                     {notification.type === "friend_request" &&
                       notification.entity_id &&
-                      !notification.read_at && (
+                      notification.friendRequestStatus === "pending" && (
                         <div className="mt-3 flex gap-2">
                           <button
                             type="button"

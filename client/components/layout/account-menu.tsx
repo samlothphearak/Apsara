@@ -9,9 +9,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Headset,
   LogOut,
   MessageCircle,
   Settings,
+  ShieldCheck,
   Sparkles,
   User,
   Users,
@@ -214,6 +216,13 @@ export default function AccountMenu({
                   onSelect={() => setOpen(false)}
                 />
                 <MenuRowLink
+                  href="/verified"
+                  icon={<ShieldCheck size={16} className="text-sky-300" />}
+                  label="ApsaraVerified"
+                  description="Request a verified profile badge"
+                  onSelect={() => setOpen(false)}
+                />
+                <MenuRowLink
                   href="/notifications"
                   icon={<Bell size={16} className="text-sky-400" />}
                   label="Notifications"
@@ -228,6 +237,13 @@ export default function AccountMenu({
                   }
                   label="Messages"
                   description="Direct chats with friends"
+                  onSelect={() => setOpen(false)}
+                />
+                <MenuRowLink
+                  href="/support"
+                  icon={<Headset size={16} className="text-sky-300" />}
+                  label="Help & support"
+                  description="Contact the Apsara team"
                   onSelect={() => setOpen(false)}
                 />
                 <MenuRowLink

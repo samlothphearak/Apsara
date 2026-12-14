@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/supabase/client";
 import { CreatePostComposer } from "@/components/feed/CreatePostComposer";
+import { FeedLoadingSkeleton } from "@/components/social/feed-loading-skeleton";
 
 type MiniProfile = {
   id: string;
@@ -786,12 +787,14 @@ export default function PostFeed({
       )}
 
       {loading ? (
-        <p
+        <div
           role="status"
-          className="rounded-2xl bg-white/[0.03] p-6 text-sm text-neutral-400"
+          aria-label="Loading posts"
+          aria-busy="true"
         >
-          Loading posts...
-        </p>
+          <span className="sr-only">Loading posts...</span>
+          <FeedLoadingSkeleton showComposer={false} />
+        </div>
       ) : posts.length === 0 ? (
         <div className="space-y-4 sm:space-y-5">
           <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-sm leading-6 text-neutral-400 sm:p-6">

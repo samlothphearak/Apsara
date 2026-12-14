@@ -46,6 +46,16 @@ order against the project database:
    friend-only messaging.
 6. [`supabase/migrations/006_cloudinary_post_media.sql`](./supabase/migrations/006_cloudinary_post_media.sql)
    records Cloudinary IDs and formats for secure delivery and cleanup.
+7. [`supabase/migrations/007_apsara_verified.sql`](./supabase/migrations/007_apsara_verified.sql)
+   adds ApsaraVerified tier requests and approved profile badges.
+8. [`supabase/migrations/008_notification_workflow.sql`](./supabase/migrations/008_notification_workflow.sql)
+   persists in-app notification preferences and enables notification realtime updates.
+9. [`supabase/migrations/009_support_center.sql`](./supabase/migrations/009_support_center.sql)
+   creates customer support tickets, private conversations, and staff access policies
+   for the Apsara Team workspace.
+10. [`supabase/migrations/010_support_staff_bridge.sql`](./supabase/migrations/010_support_staff_bridge.sql)
+   supports staff accounts in a separate Supabase project while preserving
+   cross-project replies and customer notifications.
 
 Add these server-only Cloudinary credentials to `.env.local`:
 
@@ -73,6 +83,49 @@ social features and their access policies, then run
 `006_cloudinary_post_media.sql` for Cloudinary post uploads. Ensure the
 project-wide Supabase Storage upload limit also allows files up to 10 MB. Paste
 each file into Supabase **SQL Editor** and run it there.
+If liking a post returns a `404` for `post_likes`, run
+[`supabase/migrations/012_post_likes_schema.sql`](./supabase/migrations/012_post_likes_schema.sql)
+in the SQL Editor to restore the table, access policies, and refresh the API
+schema cache.
+If liking instead reports `relation "public.notification_preferences" does not exist`
+or error code `42P01`, run or rerun
+[`supabase/migrations/008_notification_workflow.sql`](./supabase/migrations/008_notification_workflow.sql).
+It creates the preferences table required by the post-like notification
+trigger. If `010_support_staff_bridge.sql` has already been applied, rerun it
+after `008` so its support-reply notification behavior is preserved.
+Also run `007_apsara_verified.sql` to enable tier requests and approved badges,
+then `008_notification_workflow.sql` to enable saved notification preferences,
+preference-aware delivery, and realtime in-app alerts. Run
+`009_support_center.sql` and `010_support_staff_bridge.sql` to enable the Help
+& Support portal and the separate Apsara Team ticket bridge.
+
+Configure and run the standalone staff app from
+[`../apsara_team/README.md`](../apsara_team/README.md). Staff access is granted
+through trusted `app_metadata` in the Team app's separate Supabase project.
+
+ApsaraVerified requests are manually reviewed; the app does not collect
+payments. To review requests, use the Supabase SQL Editor with project-owner
+access:
+
+```sql
+select r.id, p.username, p.full_name, r.tier, r.message, r.created_at
+from public.apsara_verified_requests as r
+join public.profiles as p on p.id = r.user_id
+where r.status = 'pending'
+order by r.created_at;
+```
+
+Approve or decline a request by its ID and set `reviewed_at = now()`. For
+example:
+
+```sql
+update public.apsara_verified_requests
+set status = 'approved', reviewed_at = now()
+where id = 'request-uuid' and status = 'pending';
+```
+
+Only approved requests display a badge. The request table does not grant users
+permission to approve themselves or change their request status.
 
 Under **Authentication > URL Configuration**, set the local or production site
 URL and allow the corresponding redirect URLs (for example,

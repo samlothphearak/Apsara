@@ -1,10 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, UserPlus, UserRoundMinus, Users } from "lucide-react";
+import {
+  Check,
+  LoaderCircle,
+  UserPlus,
+  UserRoundMinus,
+  Users,
+  X,
+} from "lucide-react";
 import { createClient } from "@/supabase/client";
 
 type ConnectionProfile = {
@@ -49,8 +56,11 @@ export default function ProfileConnections({
   const [friendship, setFriendship] = useState<FriendshipRow | null>(null);
   const [activeList, setActiveList] = useState<ListTab | null>(null);
   const [people, setPeople] = useState<ConnectionProfile[]>([]);
+  const [loadingPeople, setLoadingPeople] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const peopleRequestId = useRef(0);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const loadConnections = useCallback(async () => {
     const [
@@ -125,9 +135,32 @@ export default function ProfileConnections({
     };
   }, [loadConnections]);
 
+  useEffect(() => {
+    if (!activeList) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusTimer = window.setTimeout(
+      () => closeButtonRef.current?.focus(),
+      0,
+    );
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") closePeopleList();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [activeList]);
+
   async function loadPeople(tab: ListTab) {
+    const requestId = ++peopleRequestId.current;
     setActiveList(tab);
     setPeople([]);
+    setLoadingPeople(true);
     setErrorMessage("");
 
     try {
@@ -160,7 +193,7 @@ export default function ProfileConnections({
 
       const uniqueIds = Array.from(new Set(ids));
       if (uniqueIds.length === 0) {
-        setPeople([]);
+        if (requestId === peopleRequestId.current) setPeople([]);
         return;
       }
 
@@ -169,12 +202,24 @@ export default function ProfileConnections({
         .select("id, username, full_name, avatar_url")
         .in("id", uniqueIds);
       if (error) throw error;
-      setPeople((data ?? []) as ConnectionProfile[]);
+      if (requestId === peopleRequestId.current) {
+        setPeople((data ?? []) as ConnectionProfile[]);
+      }
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Unable to load this list.",
-      );
+      if (requestId === peopleRequestId.current) {
+        setErrorMessage(
+          error instanceof Error ? error.message : "Unable to load this list.",
+        );
+      }
+    } finally {
+      if (requestId === peopleRequestId.current) setLoadingPeople(false);
     }
+  }
+
+  function closePeopleList() {
+    peopleRequestId.current += 1;
+    setActiveList(null);
+    setLoadingPeople(false);
   }
 
   async function toggleFollow() {
@@ -293,14 +338,20 @@ export default function ProfileConnections({
   const isFriend = friendship?.status === "accepted";
 
   return (
-    <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+    <section className="mt-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-5">
+        <div
+          role="group"
+          aria-label="Profile connections"
+          className="flex flex-wrap gap-x-5 gap-y-2"
+        >
           {(["followers", "following", "friends"] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => void loadPeople(tab)}
+              aria-haspopup="dialog"
+              aria-label={`View ${counts[tab]} ${tab}`}
               className="text-left text-sm text-neutral-400 transition hover:text-amber-300"
             >
               <span className="font-semibold text-white">{counts[tab]}</span>{" "}
@@ -412,64 +463,123 @@ export default function ProfileConnections({
         </p>
       )}
       {errorMessage && (
-        <p role="alert" className="mt-4 text-sm text-red-300">
+        <p role="alert" className="text-sm text-red-300">
           {errorMessage}
         </p>
       )}
 
       {activeList && (
-        <div className="mt-5 border-t border-white/10 pt-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold capitalize text-white">
-              {activeList}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setActiveList(null)}
-              className="text-xs text-neutral-500 hover:text-white"
+        <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4">
+          <button
+            type="button"
+            aria-label={`Close ${activeList} list`}
+            onClick={closePeopleList}
+            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+          />
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-connections-title"
+            className="relative z-10 flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#111114] shadow-2xl sm:rounded-3xl"
+          >
+            <header className="flex items-center justify-between gap-4 border-b border-white/10 px-4 py-4 sm:px-5">
+              <h3
+                id="profile-connections-title"
+                className="text-base font-semibold capitalize text-white"
+              >
+                {activeList}
+              </h3>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={closePeopleList}
+                aria-label="Close list"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/[0.08] hover:text-white"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <div
+              role="tablist"
+              aria-label="Connection lists"
+              className="flex gap-2 overflow-x-auto border-b border-white/10 px-4 py-3 sm:px-5"
             >
-              Close
-            </button>
-          </div>
-          {people.length === 0 ? (
-            <p className="text-sm text-neutral-500">No {activeList} yet.</p>
-          ) : (
-            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {people.map((person) => (
-                <li key={person.id}>
-                  <Link
-                    href={`/profile/${encodeURIComponent(person.username)}`}
-                    className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-3 transition hover:bg-white/[0.08]"
-                  >
-                    {person.avatar_url ? (
-                      <Image
-                        src={person.avatar_url}
-                        alt=""
-                        width={36}
-                        height={36}
-                        unoptimized
-                        className="h-9 w-9 rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-400/15 text-xs font-semibold text-amber-200">
-                        {(person.full_name || person.username)
-                          .slice(0, 1)
-                          .toUpperCase()}
-                      </span>
-                    )}
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-white">
-                        {person.full_name || person.username}
-                      </span>
-                      <span className="block truncate text-xs text-neutral-500">
-                        @{person.username}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
+              {(["followers", "following", "friends"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeList === tab}
+                  onClick={() => void loadPeople(tab)}
+                  className={`shrink-0 rounded-full px-3.5 py-2 text-sm capitalize transition ${
+                    activeList === tab
+                      ? "bg-amber-400 text-neutral-950"
+                      : "bg-white/[0.05] text-neutral-300 hover:bg-white/[0.1]"
+                  }`}
+                >
+                  {tab} {counts[tab]}
+                </button>
               ))}
-            </ul>
-          )}
+            </div>
+
+            <div className="min-h-36 overflow-y-auto p-4 sm:p-5">
+              {loadingPeople ? (
+                <div
+                  role="status"
+                  className="flex min-h-28 items-center justify-center gap-2 text-sm text-neutral-400"
+                >
+                  <LoaderCircle size={17} className="animate-spin" />
+                  Loading {activeList}...
+                </div>
+              ) : errorMessage ? (
+                <p role="alert" className="py-8 text-center text-sm text-red-300">
+                  {errorMessage}
+                </p>
+              ) : people.length === 0 ? (
+                <p className="py-8 text-center text-sm text-neutral-500">
+                  No {activeList} yet.
+                </p>
+              ) : (
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {people.map((person) => (
+                    <li key={person.id}>
+                      <Link
+                        href={`/profile/${encodeURIComponent(person.username)}`}
+                        onClick={closePeopleList}
+                        className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-3 transition hover:bg-white/[0.08]"
+                      >
+                        {person.avatar_url ? (
+                          <Image
+                            src={person.avatar_url}
+                            alt=""
+                            width={36}
+                            height={36}
+                            unoptimized
+                            className="h-9 w-9 rounded-full object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-400/15 text-xs font-semibold text-amber-200">
+                            {(person.full_name || person.username)
+                              .slice(0, 1)
+                              .toUpperCase()}
+                          </span>
+                        )}
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-white">
+                            {person.full_name || person.username}
+                          </span>
+                          <span className="block truncate text-xs text-neutral-500">
+                            @{person.username}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
         </div>
       )}
 

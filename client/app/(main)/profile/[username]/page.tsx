@@ -4,17 +4,17 @@ import { type FormEvent, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  MapPin,
-  Save,
-  UserRound,
-  Sparkles,
-} from "lucide-react";
+import { ArrowLeft, ArrowUpRight, MapPin, Save, UserRound } from "lucide-react";
 import { createClient } from "@/supabase/client";
 import PostFeed from "@/components/social/post-feed";
 import ProfileConnections from "@/components/social/profile-connections";
+import { FeedLoadingSkeleton } from "@/components/social/feed-loading-skeleton";
+import ProfileEditButton from "@/components/social/profile-edit-button";
+import ProfileEditModal from "@/components/social/profile-edit-modal";
+import ApsaraVerifiedBadge, {
+  isApsaraVerifiedTier,
+  type ApsaraVerifiedTier,
+} from "@/components/social/apsara-verified-badge";
 
 type Profile = {
   id: string;
@@ -122,6 +122,9 @@ export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [verifiedTier, setVerifiedTier] = useState<ApsaraVerifiedTier | null>(
+    null,
+  );
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [form, setForm] = useState<ProfileFormValues>(emptyProfile);
   const [loading, setLoading] = useState(true);
@@ -143,6 +146,7 @@ export default function ProfilePage() {
     async function loadProfile() {
       setLoading(true);
       setProfile(null);
+      setVerifiedTier(null);
       setNotFound(false);
       setIsEditing(false);
       setErrorMessage("");
@@ -171,12 +175,25 @@ export default function ProfilePage() {
 
         if (error) throw error;
 
+        let approvedTier: ApsaraVerifiedTier | null = null;
+        if (data) {
+          const { data: tierData, error: tierError } = await supabase.rpc(
+            "get_apsara_verified_tier",
+            {
+              target_user_id: data.id,
+            },
+          );
+          if (tierError) throw tierError;
+          if (isApsaraVerifiedTier(tierData)) approvedTier = tierData;
+        }
+
         if (active) {
           if (!data) {
             setNotFound(true);
           } else {
             setProfile(data);
             setForm(toFormValues(data));
+            setVerifiedTier(approvedTier);
           }
           setCurrentUserId(user.id);
         }
@@ -303,7 +320,7 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-8">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex items-center justify-between gap-4">
         <Link
           href="/feed"
           className="inline-flex w-fit items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-medium text-neutral-300 transition hover:border-amber-400/30 hover:text-amber-300"
@@ -311,14 +328,65 @@ export default function ProfilePage() {
           <ArrowLeft size={16} />
           Back to Feed
         </Link>
+        {isOwner && !isEditing && profile && (
+          <ProfileEditButton
+            onClick={() => {
+              setForm(toFormValues(profile));
+              setIsEditing(true);
+              setErrorMessage("");
+              setSuccessMessage("");
+            }}
+          />
+        )}
       </header>
 
       {loading ? (
         <div
           role="status"
-          className="rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-sm text-neutral-400"
+          aria-label="Loading profile"
+          aria-busy="true"
+          className="space-y-8"
         >
-          Fetching profile details...
+          <span className="sr-only">Fetching profile details...</span>
+          <article
+            aria-hidden="true"
+            className="overflow-hidden rounded-3xl border border-amber-500/25 bg-neutral-950/85"
+          >
+            <div className="h-44 animate-pulse bg-[radial-gradient(ellipse_at_top_right,rgba(245,158,11,0.22),transparent_60%),linear-gradient(120deg,#12100d,#08080a_55%,#151109)] sm:h-56" />
+            <div className="px-6 pb-8 sm:px-10">
+              <div className="-mt-12 flex h-28 w-28 animate-pulse rounded-3xl border-4 border-neutral-950 bg-white/[0.08] sm:-mt-14 sm:h-32 sm:w-32" />
+              <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+                <section className="space-y-4">
+                  <div className="h-7 w-48 animate-pulse rounded bg-white/10" />
+                  <div className="h-4 w-32 animate-pulse rounded bg-amber-400/10" />
+                  <div className="flex flex-wrap gap-2">
+                    {[0, 1, 2].map((item) => (
+                      <div
+                        key={item}
+                        className="h-8 w-24 animate-pulse rounded-xl bg-white/[0.06]"
+                      />
+                    ))}
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <div className="h-4 w-full animate-pulse rounded bg-white/[0.06]" />
+                    <div className="h-4 w-5/6 animate-pulse rounded bg-white/[0.06]" />
+                    <div className="h-4 w-2/3 animate-pulse rounded bg-white/[0.06]" />
+                  </div>
+                </section>
+                <aside className="h-32 rounded-2xl border border-amber-500/20 bg-white/[0.02] p-5">
+                  <div className="h-3 w-36 animate-pulse rounded bg-amber-400/10" />
+                  <div className="mt-5 space-y-3">
+                    <div className="h-4 w-3/4 animate-pulse rounded bg-white/[0.06]" />
+                    <div className="h-4 w-1/2 animate-pulse rounded bg-white/[0.06]" />
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </article>
+          <section>
+            <div className="mb-4 h-6 w-20 animate-pulse rounded bg-white/10" />
+            <FeedLoadingSkeleton showComposer={false} />
+          </section>
         </div>
       ) : errorMessage && !profile ? (
         <div
@@ -341,7 +409,7 @@ export default function ProfilePage() {
         </div>
       ) : (
         <>
-          {errorMessage && (
+          {errorMessage && !isEditing && (
             <p
               role="alert"
               className="rounded-xl border border-red-400/20 bg-red-400/5 p-4 text-sm text-red-200"
@@ -349,7 +417,7 @@ export default function ProfilePage() {
               {errorMessage}
             </p>
           )}
-          {successMessage && (
+          {successMessage && !isEditing && (
             <p
               role="status"
               className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-4 text-sm text-emerald-200"
@@ -397,198 +465,215 @@ export default function ProfilePage() {
                     initials
                   )}
                 </div>
-
-                {isOwner && !isEditing && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForm(toFormValues(profile));
-                      setIsEditing(true);
-                      setErrorMessage("");
-                      setSuccessMessage("");
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-5 py-2.5 text-sm font-semibold text-amber-300 shadow-[0_4px_20px_rgba(245,158,11,0.15)] transition hover:border-amber-400 hover:bg-amber-500/20"
-                  >
-                    <Sparkles size={15} className="text-amber-400" />
-                    Edit profile
-                  </button>
-                )}
               </div>
 
               {isEditing ? (
-                <form onSubmit={handleSubmit} className="mt-8 space-y-6">
-                  <div>
-                    <h2 className="text-xl font-semibold text-white">
-                      Curate Profile
-                    </h2>
-                    <p className="mt-1 text-sm text-neutral-400">
-                      Refine your presence within the Apsara sanctuary.
-                    </p>
-                  </div>
+                <ProfileEditModal
+                  onClose={cancelEditing}
+                  closeDisabled={saving || uploadingField !== null}
+                >
+                  <form onSubmit={handleSubmit} className="space-y-6">
+                    {errorMessage && (
+                      <p
+                        role="alert"
+                        className="rounded-xl border border-red-400/20 bg-red-400/5 p-4 text-sm text-red-200"
+                      >
+                        {errorMessage}
+                      </p>
+                    )}
+                    {successMessage && (
+                      <p
+                        role="status"
+                        className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-4 text-sm text-emerald-200"
+                      >
+                        {successMessage}
+                      </p>
+                    )}
+                    <div>
+                      <h2 className="text-xl font-semibold text-white">
+                        Curate Profile
+                      </h2>
+                      <p className="mt-1 text-sm text-neutral-400">
+                        Refine your presence within the Apsara sanctuary.
+                      </p>
+                    </div>
 
-                  <div className="grid gap-5 sm:grid-cols-2">
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
-                      Username
-                      <input
-                        required
-                        minLength={3}
-                        maxLength={30}
-                        pattern="[A-Za-z0-9_]+"
-                        title="Use 3 to 30 letters, numbers, or underscores."
-                        value={form.username}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            username: event.target.value,
-                          }))
-                        }
-                        className={inputClassName}
-                      />
-                    </label>
-
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
-                      Full name
-                      <input
-                        maxLength={100}
-                        value={form.full_name}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            full_name: event.target.value,
-                          }))
-                        }
-                        className={inputClassName}
-                      />
-                    </label>
-
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300 sm:col-span-2">
-                      Introduction
-                      <textarea
-                        rows={4}
-                        maxLength={500}
-                        value={form.bio}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            bio: event.target.value,
-                          }))
-                        }
-                        className={`${inputClassName} resize-y`}
-                        placeholder="Share a reflection or introduction with your circle..."
-                      />
-                      <span className="block text-right text-xs font-normal text-neutral-500">
-                        {form.bio.length}/500
-                      </span>
-                    </label>
-
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
-                      Location
-                      <input
-                        maxLength={100}
-                        value={form.location}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            location: event.target.value,
-                          }))
-                        }
-                        className={inputClassName}
-                        placeholder="Phnom Penh, Cambodia"
-                      />
-                    </label>
-
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
-                      Website
-                      <input
-                        type="url"
-                        maxLength={2048}
-                        value={form.website}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            website: event.target.value,
-                          }))
-                        }
-                        className={inputClassName}
-                        placeholder="https://apsara.sanctuary"
-                      />
-                    </label>
-
-                    {/* Avatar Upload */}
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300 sm:col-span-2">
-                      Avatar Image
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
+                        Username
                         <input
-                          type="file"
-                          accept="image/avif,image/gif,image/jpeg,image/png,image/webp"
-                          disabled={saving || uploadingField !== null}
-                          onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
-                            event.currentTarget.value = "";
-                            void handleImageUpload(file, "avatar");
-                          }}
-                          className={`${inputClassName} file:mr-4 file:rounded-xl file:border file:border-amber-400/40 file:bg-amber-500/10 file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-amber-300 file:transition hover:file:bg-amber-500/20`}
+                          required
+                          minLength={3}
+                          maxLength={30}
+                          pattern="[A-Za-z0-9_]+"
+                          title="Use 3 to 30 letters, numbers, or underscores."
+                          value={form.username}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              username: event.target.value,
+                            }))
+                          }
+                          className={inputClassName}
                         />
-                      </div>
-                      <span className="block text-xs font-normal text-neutral-500">
-                        {uploadingField === "avatar_url"
-                          ? "Uploading avatar to sanctuary storage..."
-                          : "Upload a portrait (JPG, PNG, WebP, AVIF, GIF; max 10 MB)."}
-                      </span>
-                    </label>
+                      </label>
 
-                    {/* Cover Upload */}
-                    <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300 sm:col-span-2">
-                      Cover Banner Image
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
+                        Full name
                         <input
-                          type="file"
-                          accept="image/avif,image/gif,image/jpeg,image/png,image/webp"
-                          disabled={saving || uploadingField !== null}
-                          onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
-                            event.currentTarget.value = "";
-                            void handleImageUpload(file, "cover");
-                          }}
-                          className={`${inputClassName} file:mr-4 file:rounded-xl file:border file:border-amber-400/40 file:bg-amber-500/10 file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-amber-300 file:transition hover:file:bg-amber-500/20`}
+                          maxLength={100}
+                          value={form.full_name}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              full_name: event.target.value,
+                            }))
+                          }
+                          className={inputClassName}
                         />
-                      </div>
-                      <span className="block text-xs font-normal text-neutral-500">
-                        {uploadingField === "cover_url"
-                          ? "Uploading cover banner..."
-                          : "Upload a wide banner (JPG, PNG, WebP, AVIF, GIF; max 10 MB)."}
-                      </span>
-                    </label>
-                  </div>
+                      </label>
 
-                  <div className="flex flex-wrap justify-end gap-3 border-t border-white/10 pt-6">
-                    <button
-                      type="button"
-                      onClick={cancelEditing}
-                      disabled={saving || uploadingField !== null}
-                      className="rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-neutral-300 transition hover:bg-white/[0.05] disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving || uploadingField !== null}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 px-6 py-3 text-sm font-semibold text-neutral-950 shadow-[0_8px_24px_-4px_rgba(245,158,11,0.4)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <Save size={16} />
-                      {saving ? "Saving..." : "Save profile"}
-                    </button>
-                  </div>
-                </form>
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300 sm:col-span-2">
+                        Introduction
+                        <textarea
+                          rows={4}
+                          maxLength={500}
+                          value={form.bio}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              bio: event.target.value,
+                            }))
+                          }
+                          className={`${inputClassName} resize-y`}
+                          placeholder="Share a reflection or introduction with your circle..."
+                        />
+                        <span className="block text-right text-xs font-normal text-neutral-500">
+                          {form.bio.length}/500
+                        </span>
+                      </label>
+
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
+                        Location
+                        <input
+                          maxLength={100}
+                          value={form.location}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              location: event.target.value,
+                            }))
+                          }
+                          className={inputClassName}
+                          placeholder="Phnom Penh, Cambodia"
+                        />
+                      </label>
+
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300">
+                        Website
+                        <input
+                          type="url"
+                          maxLength={2048}
+                          value={form.website}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              website: event.target.value,
+                            }))
+                          }
+                          className={inputClassName}
+                          placeholder="https://apsara.sanctuary"
+                        />
+                      </label>
+
+                      {/* Avatar Upload */}
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300 sm:col-span-2">
+                        Avatar Image
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                          <input
+                            type="file"
+                            accept="image/avif,image/gif,image/jpeg,image/png,image/webp"
+                            disabled={saving || uploadingField !== null}
+                            onChange={(event) => {
+                              const file = event.currentTarget.files?.[0];
+                              event.currentTarget.value = "";
+                              void handleImageUpload(file, "avatar");
+                            }}
+                            className={`${inputClassName} file:mr-4 file:rounded-xl file:border file:border-amber-400/40 file:bg-amber-500/10 file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-amber-300 file:transition hover:file:bg-amber-500/20`}
+                          />
+                        </div>
+                        <span className="block text-xs font-normal text-neutral-500">
+                          {uploadingField === "avatar_url"
+                            ? "Uploading avatar to sanctuary storage..."
+                            : "Upload a portrait (JPG, PNG, WebP, AVIF, GIF; max 10 MB)."}
+                        </span>
+                      </label>
+
+                      {/* Cover Upload */}
+                      <label className="space-y-2 text-xs font-medium uppercase tracking-wider text-neutral-300 sm:col-span-2">
+                        Cover Banner Image
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                          <input
+                            type="file"
+                            accept="image/avif,image/gif,image/jpeg,image/png,image/webp"
+                            disabled={saving || uploadingField !== null}
+                            onChange={(event) => {
+                              const file = event.currentTarget.files?.[0];
+                              event.currentTarget.value = "";
+                              void handleImageUpload(file, "cover");
+                            }}
+                            className={`${inputClassName} file:mr-4 file:rounded-xl file:border file:border-amber-400/40 file:bg-amber-500/10 file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-amber-300 file:transition hover:file:bg-amber-500/20`}
+                          />
+                        </div>
+                        <span className="block text-xs font-normal text-neutral-500">
+                          {uploadingField === "cover_url"
+                            ? "Uploading cover banner..."
+                            : "Upload a wide banner (JPG, PNG, WebP, AVIF, GIF; max 10 MB)."}
+                        </span>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-3 border-t border-white/10 pt-6">
+                      <button
+                        type="button"
+                        onClick={cancelEditing}
+                        disabled={saving || uploadingField !== null}
+                        className="rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-neutral-300 transition hover:bg-white/[0.05] disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving || uploadingField !== null}
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 px-6 py-3 text-sm font-semibold text-neutral-950 shadow-[0_8px_24px_-4px_rgba(245,158,11,0.4)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <Save size={16} />
+                        {saving ? "Saving..." : "Save profile"}
+                      </button>
+                    </div>
+                  </form>
+                </ProfileEditModal>
               ) : (
                 <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
                   <section>
-                    <h2 className="text-2xl font-semibold text-white">
-                      {profile.full_name || profile.username}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-2xl font-semibold text-white">
+                        {profile.full_name || profile.username}
+                      </h2>
+                      {verifiedTier && (
+                        <ApsaraVerifiedBadge tier={verifiedTier} iconOnly />
+                      )}
+                    </div>
                     <p className="mt-1 text-sm font-medium text-amber-400">
                       @{profile.username}
                     </p>
+                    <ProfileConnections
+                      profileId={profile.id}
+                      username={profile.username}
+                      viewerId={currentUserId ?? profile.id}
+                      isOwner={isOwner}
+                      isPrivate={profile.is_private}
+                    />
                     <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-neutral-300">
                       {profile.bio ||
                         "This member has chosen to keep their introduction serene and minimal."}
@@ -639,13 +724,6 @@ export default function ProfilePage() {
               )}
             </div>
           </article>
-          <ProfileConnections
-            profileId={profile.id}
-            username={profile.username}
-            viewerId={currentUserId ?? profile.id}
-            isOwner={isOwner}
-            isPrivate={profile.is_private}
-          />
           <section>
             <h2 className="mb-4 text-xl font-semibold text-white">Posts</h2>
             <PostFeed
